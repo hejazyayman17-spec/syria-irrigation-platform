@@ -223,16 +223,42 @@ def merge_and_compute(data, elev, units):
         print(f'wrote {y}.json: {len(arch["cells"])} cells × {len(all_dates)} days')
 
 
-def write_latest():
-    years = sorted(int(n[:4]) for n in os.listdir(OUT) if n[:4].isdigit() and n.endswith('.json'))
-    arch = load_year(years[-1])
+def last_complete_day(arch):
+    """Index of the latest date where ≥80% of Syrian cells have ET0 (solar radiation lags several days), or None."""
     et = arch['vars']['ET0']
     inside = [i for i, c in enumerate(arch['cells']) if c[3]]
-    # latest date where ≥80% of Syrian cells have ET0 (solar radiation lags several days)
-    j = next((j for j in range(len(arch['dates']) - 1, -1, -1)
-              if sum(et[i][j] is not None for i in inside) >= 0.8 * len(inside)), None)
+    if not inside:
+        return None
+    return next((j for j in range(len(arch['dates']) - 1, -1, -1)
+                 if sum(et[i][j] is not None for i in inside) >= 0.8 * len(inside)), None)
+
+
+def write_latest():
+    years = sorted(int(n[:4]) for n in os.listdir(OUT) if n[:4].isdigit() and n.endswith('.json'))
+    newest = load_year(years[-1])
+    # In the first days of January the new year has no complete day yet: fall back to the previous year,
+    # and always write index.json so the new year's file is visible to the platform.
+    arch, j = newest, last_complete_day(newest)
+    for y in reversed(years[:-1]):
+        if j is not None:
+            break
+        arch = load_year(y)
+        j = last_complete_day(arch)
+    complete = None
     if j is None:
-        print('no complete date yet'); return
+        print('no complete date yet')
+    else:
+        complete = arch['dates'][j]
+        write_latest_day(arch, j, newest['dates'][-1])
+    first = load_year(years[0])
+    json.dump({'years': years, 'first_date': first['dates'][0], 'last_date': newest['dates'][-1],
+               'complete_et0_date': complete, 'params': PARAMS},
+              open(os.path.join(OUT, 'index.json'), 'w'), separators=(',', ':'))
+
+
+def write_latest_day(arch, j, last_any_date):
+    et = arch['vars']['ET0']
+    inside = [i for i, c in enumerate(arch['cells']) if c[3]]
     govs = {}
     for i in inside:
         if et[i][j] is not None:
@@ -252,12 +278,8 @@ def write_latest():
               'cells': [[c[0], c[1], c[3], et[i][j]] for i, c in enumerate(arch['cells'])],
               'governorates': {k: {'et0': round(sum(v) / len(v), 2), 'n': len(v) if method[k] == 'cells-inside' else 0,
                                    'method': method[k]} for k, v in govs.items()},
-              'last_any_date': arch['dates'][-1]}
+              'last_any_date': last_any_date}
     json.dump(latest, open(os.path.join(OUT, 'latest.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
-    first = load_year(years[0])
-    json.dump({'years': years, 'first_date': first['dates'][0], 'last_date': arch['dates'][-1],
-               'complete_et0_date': latest['date'], 'params': PARAMS},
-              open(os.path.join(OUT, 'index.json'), 'w'), separators=(',', ':'))
     print('latest complete ET0 date:', latest['date'], '| governorates:', len(govs))
 
 

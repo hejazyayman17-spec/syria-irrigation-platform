@@ -30,13 +30,17 @@ jobs:
         run: |
           git config user.name  "nasa-sync-bot"
           git config user.email "actions@users.noreply.github.com"
-          grep -E '^[0-9]{8} [0-9]{8}' .github/backfill.txt | while read start end; do
+          failed=0
+          while read -r start end; do
             echo "::group::$start → $end"
-            for try in 1 2 3; do python tools/nasa_power_sync.py --start "$start" --end "$end" && break; echo "retry $try"; sleep 120; done
+            ok=0
+            for try in 1 2 3; do python tools/nasa_power_sync.py --start "$start" --end "$end" && { ok=1; break; }; echo "retry $try"; sleep 120; done
+            [ "$ok" = 1 ] || { echo "::error::backfill failed for $start-$end"; failed=1; }
             git add data/nasa
             if ! git diff --cached --quiet; then
               git commit -m "data: NASA POWER backfill $start-$end"
-              git pull --rebase && git push
+              { git pull --rebase && git push; } || failed=1
             fi
             echo "::endgroup::"
-          done
+          done < <(grep -E '^[0-9]{8} [0-9]{8}' .github/backfill.txt)
+          exit "$failed"

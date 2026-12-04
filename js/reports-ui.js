@@ -155,8 +155,8 @@
   const dm = s => s ? `${+s.slice(8, 10)} ${MONTHS[+s.slice(5, 7) - 1]} ${s.slice(0, 4)}` : '—';
   function render(R) {
     const temporal = R.mode === 'temporal';
-    const label = r => temporal ? `${r.y}/${String((r.y + 1) % 100).padStart(2, '0')}` : r.site.name;
-    const body = R.rows.map(r => r.error ? `<tr><td>${label(r)}</td><td colspan="13" style="color:#b4342b">${r.error}</td></tr>` :
+    const label = r => temporal ? `${r.y}/${String((r.y + 1) % 100).padStart(2, '0')}` : E().Input.esc(r.site.name);
+    const body = R.rows.map(r => r.error ? `<tr><td>${label(r)}</td><td colspan="13" style="color:#b4342b">${E().Input.esc(r.error)}</td></tr>` :
       `<tr${r.complete ? '' : ' style="background:#fff8ea"'}><td><b>${label(r)}</b>${r.complete ? '' : '<br><span class="status warn">موسم غير مكتمل</span>'}${r.rainFlag ? `<br><span class="status ${r.rainFlag === 'wet' ? 'bad' : 'warn'}" title="مطر السنة المطرية ${r.rainYear} مقارنة بوسيط ${r.nOthers} سنوات أخرى للخلية نفسها">${r.rainFlag === 'wet' ? 'مطر استثنائي مرتفع' : 'مطر استثنائي منخفض'} ×${f(r.rainRatio, 1)}</span>` : ''}${(r.notes || []).length ? `<br><span class="status warn" title="${r.notes.join(' — ')}">⚠ ${r.notes.length > 1 ? 'ملاحظتا مطر' : r.notes[0].startsWith('المطر غير') ? 'مطر غير متحقَّق أرضياً' : 'مرتفعات: مطر بحذر'}</span>` : ''}${r.provisional ? `<br><span class="mini" title="أيام بمطر ناسا الخام لأن CHIRPS لهذا الشهر لم يصدر بعد">${r.provisional} يوم مطر مؤقت</span>` : ''}</td><td>${dm(r.sow)}</td><td>${r.complete ? dm(r.harvest) : 'لم يُبلغ'}</td><td>${r.len}</td>
         <td>${f(r.et0)}</td><td><b>${f(r.etc)}</b></td><td>${f(r.rainNasa)}${r.rainYearComplete ? '' : '*'}${r.rainTarget !== null ? ` ← <b>${f(r.rainTarget)}</b>` : ''}<br><span class="mini">الوسيط ${f(r.rainMedian)}</span></td><td>${f(r.pe)}</td><td><b>${f(r.inet)}</b></td><td>${f(r.igross)}</td><td>${r.n}</td><td>${f(r.dp)}</td><td>${r.stress}</td>
         <td><span class="mini">${r.levelAr}${Number.isFinite(r.uncMean) ? ` (±${f(r.uncMean, 2)} مم/يوم)` : ''}</span></td></tr>`).join('');
@@ -164,7 +164,7 @@
     const srow = (t, p, d = 0, suf = '') => `<tr style="background:#f1f6f7"><td><b>${t}</b></td><td></td><td></td><td>${sv('len', p, d)}${suf}</td>${['et0', 'etc', 'rainNasa', 'pe', 'inet', 'igross', 'n', 'dp'].map(k => `<td>${sv(k, p, d)}${suf}</td>`).join('')}<td></td><td></td></tr>`;
     const nOk = R.rows.filter(r => !r.error && r.complete).length;
     $('rpOut').innerHTML = `
-      <div class="mini" style="margin-bottom:8px">${R.title}. المطر اليومي: ${window.RAIN ? RAIN.LABEL[R.rainProduct] : 'ناسا الخام'}. القيم بالمليمتر للموسم (1 مم = 1 م³/دونم). الإحصاء على المواسم أو المواقع المكتملة فقط (${nOk}).</div>
+      <div class="mini" style="margin-bottom:8px">${E().Input.esc(R.title)}. المطر اليومي: ${window.RAIN ? RAIN.LABEL[R.rainProduct] : 'ناسا الخام'}. القيم بالمليمتر للموسم (1 مم = 1 م³/دونم). الإحصاء على المواسم أو المواقع المكتملة فقط (${nOk}).</div>
       <div class="table-wrap" style="max-height:none"><table><thead><tr><th>${temporal ? 'الموسم' : 'الموقع'}</th><th>الزراعة</th><th>الحصاد</th><th>الطول يوم</th><th>ET₀</th><th>ETc</th><th>مطر السنة المطرية</th><th>المطر الفعال</th><th>الري الصافي</th><th>الري الإجمالي</th><th>الريات</th><th>التسرب</th><th>أيام إجهاد</th><th>تصحيح ناسا</th></tr></thead>
       <tbody>${body}${nOk > 1 ? srow('المتوسط', 'mean') + srow('الانحراف المعياري', 'sd') + srow('معامل الاختلاف CV', 'cv', 0, '%') + srow('الأدنى', 'min') + srow('الأعلى', 'max') : ''}</tbody></table></div>
       <h4 style="margin:16px 0 6px">${temporal ? 'التباين الزماني' : 'التباين المكاني'}: الاحتياج المائي والمطر الفعال والري الصافي</h4>

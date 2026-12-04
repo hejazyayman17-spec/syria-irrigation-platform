@@ -22,7 +22,7 @@
 
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const parseDate = s => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
+  const parseDate = s => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d, 12); };   // noon: safe across daylight-saving changes
 
   /** Daily growing degree-days (average method, optional upper cutoff) */
   function gdd(tmin, tmax, tbase, tupper) {
@@ -76,6 +76,7 @@
   function run(input) {
     const c = input.crop, soil = input.soil, irr = input.irrigation || { mode: 'rainfed' };
     const t0 = parseDate(input.sowingDate), t1 = parseDate(input.endDate);
+    if (!(t1 >= t0)) throw new Error('تاريخ نهاية المحاكاة يجب ألا يسبق تاريخ الزراعة');
     const wx = new Map(input.weather.map(w => [String(w.date).slice(0, 10), w]));
     const dTheta = soil.thetaFC - soil.thetaWP;
     if (!(dTheta > 0)) throw new Error('θFC يجب أن يكون أكبر من θWP');

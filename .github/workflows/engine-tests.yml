@@ -2,7 +2,7 @@
 name: Engine tests
 on:
   push:
-    paths: ['js/engine/**', 'tests/**', 'tools/fao56.py', '.github/workflows/engine-tests.yml']
+    paths: ['js/**', 'data/correction/**', 'tools/nasa_power_sync.py', 'tests/**', 'tools/fao56.py', '.github/workflows/engine-tests.yml']
   workflow_dispatch:
 jobs:
   test:
@@ -13,3 +13,6 @@ jobs:
         with: { node-version: '20' }
       - run: node tests/run_engine_tests.js
       - run: python3 tools/fao56.py
+      - run: python3 tests/test_nasa_index.py
+      - run: node tests/test_input.js
+        env: { TZ: Asia/Damascus }

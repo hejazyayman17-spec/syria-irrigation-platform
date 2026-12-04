@@ -69,21 +69,23 @@
   const qr = n => (n >= 3 && n <= 10) ? 'قراءات' : 'قراءة';
   /** measured rain lines "YYYY-MM-DD, mm" (also DD/MM/YYYY); later duplicates win */
   function parseRain(txt) {
-    const m = new Map();
-    txt.split(/\n/).forEach(l => { const r = parseRainLine(l); if (r) m.set(r.date, r.mm); });
+    const m = new Map(E().Input.datedLines(txt).rows.map(r => [r.date, r.value]));
     return [...m].sort((a, b) => a[0].localeCompare(b[0])).map(([date, mm]) => ({ date, mm }));
   }
-  function parseRainLine(l) {
-    l = String(l).trim(); let x = l.match(/(\d{4})-(\d{1,2})-(\d{1,2})\s*[,;\t ]\s*([\d.]+)/);
-    if (x) return { date: `${x[1]}-${x[2].padStart(2, '0')}-${x[3].padStart(2, '0')}`, mm: +x[4] };
-    x = l.match(/(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})\s*[,;\t ]\s*([\d.]+)/);
-    return x ? { date: `${x[3]}-${x[2].padStart(2, '0')}-${x[1].padStart(2, '0')}`, mm: +x[4] } : null;
+  /** message naming the first unreadable line of the rain / irrigation boxes, or '' */
+  function badLines() {
+    return [['wbRain', 'المطر'], ['wbEvents', 'الريات']].map(([id, name]) => {
+      if (id === 'wbEvents' && $('wbMode').value === 'rainfed') return '';
+      const b = E().Input.datedLines($(id).value).bad;
+      return b.length ? `${name}: ${b.length} سطر غير مقروء، أولها السطر ${b[0].line} «${b[0].text}». الصيغة: تاريخ، كمية غير سالبة.` : '';
+    }).filter(Boolean).join(' ');
   }
   function rainInfo() {
     const ev = parseRain($('wbRain').value), el = $('wbRainInfo');
-    if (!ev.length) { el.textContent = 'لا قراءات — يُستخدم مطر ناسا.'; return; }
+    const nBad = E().Input.datedLines($('wbRain').value).bad.length;
+    if (!ev.length) { el.textContent = nBad ? `${nBad} سطر غير مقروء — صحّحه قبل الحساب.` : 'لا قراءات — يُستخدم مطر ناسا.'; if (nBad) $('wbRainBox').open = true; return; }
     const tot = ev.reduce((a, e) => a + e.mm, 0);
-    el.innerHTML = `<b>${ev.length}</b> ${qr(ev.length)}، مجموعها <b>${tot.toFixed(1)}</b> مم، من ${ev[0].date} إلى ${ev[ev.length - 1].date}. ${$('wbRainSrc').value === 'gauge' ? 'ضمن هذه الفترة يحل المقياس محل ناسا كلياً (اليوم غير المدخل = بلا مطر)، وخارجها يبقى مطر ناسا.' : 'تُستبدل هذه الأيام فقط.'}`;
+    el.innerHTML = `<b>${ev.length}</b> ${qr(ev.length)}، مجموعها <b>${tot.toFixed(1)}</b> مم، من ${ev[0].date} إلى ${ev[ev.length - 1].date}. ${$('wbRainSrc').value === 'gauge' ? 'ضمن هذه الفترة يحل المقياس محل ناسا كلياً (اليوم غير المدخل = بلا مطر)، وخارجها يبقى مطر ناسا.' : 'تُستبدل هذه الأيام فقط.'}${nBad ? ` <b style="color:#b4342b">${nBad} سطر غير مقروء.</b>` : ''}`;
     $('wbRainBox').open = true;
   }
   /** Excel / CSV import: the first column that looks like a date and the first numeric column after it */
@@ -93,19 +95,21 @@
       if (/\.csv$/i.test(file.name)) rows = (await file.text()).split(/\r?\n/).map(l => l.split(/[,;\t]/));
       else { const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true }); }
       const out = [];
+      let skipped = 0;
       for (const r of rows) {
         if (!r || r.length < 2) continue;
         let d = r[0], v = +String(r[1]).replace(',', '.');
         if (d instanceof Date) d = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         else if (typeof d === 'number' && d > 20000 && d < 80000) { const x = new Date(Date.UTC(1899, 11, 30) + d * 864e5); d = x.toISOString().slice(0, 10); }   // Excel serial date
-        const p = parseRainLine(`${d}, ${v}`); if (p && Number.isFinite(v)) out.push(`${p.date}, ${p.mm}`);
+        const p = E().Input.datedLine(`${d}, ${v}`);
+        if (p) out.push(`${p.date}, ${p.value}`); else if (E().Input.isoDate(d)) skipped++;
       }
       if (!out.length) { toast('لم أجد عمودي التاريخ والمطر في الملف'); return; }
-      $('wbRain').value = [$('wbRain').value.trim(), ...out].filter(Boolean).join('\n'); rainInfo(); toast(`استُوردت ${out.length} ${qr(out.length)} مطر`);
+      $('wbRain').value = [$('wbRain').value.trim(), ...out].filter(Boolean).join('\n'); rainInfo(); toast(`استُوردت ${out.length} ${qr(out.length)} مطر${skipped ? `، وأُهمل ${skipped} صف بكمية سالبة أو غير رقمية` : ''}`);
     } catch (e) { toast('تعذرت قراءة الملف'); }
   }
   function parseEvents(txt) {
-    return txt.split(/\n/).map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/(\d{4}-\d{2}-\d{2})\s*[,;\t ]\s*([\d.]+)/); return m ? { date: m[1], grossMm: +m[2] } : null; }).filter(Boolean);
+    return E().Input.datedLines(txt).rows.map(r => ({ date: r.date, grossMm: r.value }));
   }
   const persist = () => { try { localStorage.setItem(LS_KEY, JSON.stringify(readField())); } catch (e) { } };
 
@@ -156,7 +160,7 @@
     if (!state.rows.length) { el.innerHTML = '<span class="status warn">لا توجد بيانات مناخية</span> حمّل سلسلة من «أرشيف المنصة» أو ملف محطة في شاشة المناخ، ثم راجعها واعتمدها.'; return false; }
     if (!state.approved) { el.innerHTML = '<span class="status warn">البيانات غير معتمدة</span> لا تُحسب الموازنة إلا على سلسلة مناخية معتمدة (المعاينة البصرية + زر الاعتماد في شاشة المناخ).'; return false; }
     const cl = window.CORRUI ? CORRUI.summaryLine() : '';
-    el.innerHTML = `<span class="status ok">مناخ معتمد</span> ${state.sourceLabel || state.station?.StationName || ''} — ${w.length} يوماً (${w[0]?.date} → ${w[w.length - 1]?.date}).${cl ? ` <span class="status info">${cl}</span>` : ''}${state.rainSummary ? ` <span class="status info">${state.rainSummary}</span>` : ''}${(state.rainNotes || []).map(t => `<div class="mini" style="color:#9a5b00;margin-top:4px">⚠ ${t}</div>`).join('')}`;
+    el.innerHTML = `<span class="status ok">مناخ معتمد</span> ${E().Input.esc(state.sourceLabel || state.station?.StationName || '')} — ${w.length} يوماً (${w[0]?.date} → ${w[w.length - 1]?.date}).${cl ? ` <span class="status info">${cl}</span>` : ''}${state.rainSummary ? ` <span class="status info">${state.rainSummary}</span>` : ''}${(state.rainNotes || []).map(t => `<div class="mini" style="color:#9a5b00;margin-top:4px">⚠ ${t}</div>`).join('')}`;
     return true;
   }
 
@@ -165,6 +169,10 @@
     if (!notice()) { toast('اعتمد البيانات المناخية أولاً'); return; }
     const f = readField(), obs = weather();
     if (!f.sowingDate || !f.endDate) { toast('حدد تاريخ الزراعة ونهاية المحاكاة'); return; }
+    const problems = E().Input.fieldErrors(f);
+    if (problems.length) { toast('قيم ناقصة أو غير صالحة: ' + problems.join('، ')); return; }
+    const bad = badLines(); if (bad) { toast(bad); return; }
+    if (f.endDate < f.sowingDate) { toast('تاريخ نهاية المحاكاة يسبق تاريخ الزراعة'); return; }
     const first = obs[0].date, lastObs = obs[obs.length - 1].date;
     let w = obs, end = f.endDate > lastObs ? lastObs : f.endDate, fcNote = '';
     // forecast mode: the simulation runs to the end of the forecast when the chosen end date reaches the last approved day
@@ -172,10 +180,18 @@
       await loadForecast();
       const ext = forecastExtension(lastObs); fcNote = ext.note;
       if (ext.rows.length) { w = obs.concat(ext.rows); end = ext.rows[ext.rows.length - 1].date; }
-    } else if (f.sowingDate < first || f.endDate > lastObs) { toast(`المناخ المعتمد يغطي ${first} → ${lastObs} فقط`); }
+    }
+    const sow = f.sowingDate < first ? first : f.sowingDate;
+    if (end < sow) { toast(`المناخ المعتمد يغطي ${first} → ${lastObs} فقط، ولا يشمل فترة المحاكاة`); return; }
+    const warnings = [];
+    if (sow !== f.sowingDate) warnings.push(`تاريخ الزراعة ${f.sowingDate} أقدم من البيانات: بدأ الحساب من ${sow}، فالنتيجة لا تمثل الموسم كاملاً.`);
+    if (f.endDate > end) warnings.push(`البيانات تنتهي في ${end}: لم يُحسب ما بعده حتى ${f.endDate}.`);
     try {
-      last = { field: f, fcNote, out: E().WaterBalance.run({ crop: f.crop, soil: f.soil, irrigation: f.irrigation, sowingDate: f.sowingDate < first ? first : f.sowingDate, endDate: end, maturityDate: f.maturityDate, rain: f.rain, weather: w }) };
+      last = { field: f, fcNote, out: E().WaterBalance.run({ crop: f.crop, soil: f.soil, irrigation: f.irrigation, sowingDate: sow, endDate: end, maturityDate: f.maturityDate, rain: f.rain, weather: w }) };
     } catch (e) { toast(e.message); return; }
+    const missing = (last.out.summary.missing || 0) + (last.out.forecast.missing || 0);
+    if (missing) warnings.push(`${missing} يوم دون بيانات مناخية ضمن الفترة: حُسبت دون استهلاك مائي ولا مطر شبكي، فقد تكون التوصية خاطئة.`);
+    last.warnings = warnings;
     persist();
     renderRec(); renderKpis(); renderCharts(); renderTable(); renderDashAlert(true);
     if (typeof syncCropFromField === 'function') { const lo = last.out.days.filter(d => d.Kind !== 'forecast').pop(); syncCropFromField(f.crop.key, f.sowingDate, lo && lo.Date, f.crop); } $('wbExportBtn').disabled = false;
@@ -185,6 +201,10 @@
   const wd = d => new Date(d + 'T00:00:00').toLocaleDateString('ar-SY', { weekday: 'long' });
   const dm = d => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
   function headline() {
+    const h = headlineCore(), w = last.warnings || [];
+    return w.length ? { ...h, html: w.map(t => `<div style="color:#9a5b00;margin-bottom:6px">⚠ ${t}</div>`).join('') + h.html } : h;
+  }
+  function headlineCore() {
     const r = last.out.recommendation, t = r.today, a = r.alert, f = last.field, area = f.areaDunum || 0, ea = f.irrigation.efficiency;
     const vol = g => `${fmt(g)} مم = ${fmt(g)} م³/دونم${area ? ` (${fmt(g * area, 0)} م³ للحقل)` : ''}`;
     // a run whose last known day lies well in the past is an analysis of a past season, not an operational alert
@@ -229,7 +249,7 @@
     else { try { item = JSON.parse(localStorage.getItem(LS_ALERT) || 'null'); } catch (e) { } }
     if (!item) { box.hidden = true; return; }
     box.hidden = false;
-    box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3>تنبيه الري — ${item.name}</h3><span class="mini">آخر حساب ${item.at} — <a href="#" onclick="showSection('balance');return false">فتح الموازنة</a></span></div><div class="wb-rec">${item.html}</div>`;
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3>تنبيه الري — ${E().Input.esc(item.name)}</h3><span class="mini">آخر حساب ${E().Input.esc(item.at)} — <a href="#" onclick="showSection('balance');return false">فتح الموازنة</a></span></div><div class="wb-rec">${item.html}</div>`;
   }
   function kpi(label, value, sub) { return `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub || ''}</div></div>`; }
   function renderKpis() {
@@ -319,6 +339,7 @@
     XLSX.writeFile(wb, `WaterBalance_${(f.name || 'field').replace(/\s+/g, '_')}_${f.sowingDate}.xlsx`);
   }
   function saveJson() {
+    const bad = badLines(); if (bad) { toast(bad); return; }
     const blob = new Blob([JSON.stringify(readField(), null, 2)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `field_${($('wbName').value || 'field').replace(/\s+/g, '_')}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }

@@ -20,7 +20,7 @@
   }
 
   /** Day of year 1..366 (local calendar date) */
-  function doy(d) { return Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000); }
+  function doy(d) { return (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 0)) / 86400000; }
 
   /** Daily FAO-56 Penman–Monteith ET0 [mm/day] — Eq. 6, G = 0 (Eq. 42).
    * rec: Tmin_C, Tmax_C, WindSpeed_m_s, WindHeight_m, SolarRadiation_MJ_m2_day,

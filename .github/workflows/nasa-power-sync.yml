@@ -33,7 +33,18 @@ jobs:
       - name: Validate FAO-56 engine (Example 18)
         run: python tools/fao56.py
       - name: Download NASA POWER and compute ET0
-        run: python tools/nasa_power_sync.py ${{ inputs.start && format('--start {0}', inputs.start) || '' }} ${{ inputs.end && format('--end {0}', inputs.end) || '' }}
+        env:
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+        run: |
+          args=()
+          for pair in "--start:$START" "--end:$END"; do
+            value="${pair#*:}"
+            [ -z "$value" ] && continue
+            [[ "$value" =~ ^[0-9]{8}$ ]] || { echo "::error::dates must be YYYYMMDD"; exit 1; }
+            args+=("${pair%%:*}" "$value")
+          done
+          python tools/nasa_power_sync.py "${args[@]}"
       - name: Weather forecast (Open-Meteo) on the same grid
         continue-on-error: true      # a forecast outage must not block the NASA archive update
         run: python tools/forecast_sync.py
